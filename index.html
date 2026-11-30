@@ -1596,6 +1596,8 @@ async function _tkn(){ try{ return (typeof fbAuth!=='undefined'&&fbAuth&&fbAuth.
     try{
       if(typeof input==='string' && typeof SHEET_URL!=='undefined' && SHEET_URL && input.indexOf(SHEET_URL)===0){
         var t = await _tkn();
+        // Al abrir el panel, espera a que tu sesión cargue antes de pedir los datos
+        if(!t && typeof fbAuth!=='undefined' && fbAuth && !window.__authListo){ await new Promise(function(r){ var u=fbAuth.onAuthStateChanged(function(){ window.__authListo=true; try{u();}catch(e){} r(); }); setTimeout(r,8000); }); t = await _tkn(); }
         if(t){
           if(init && init.body && typeof FormData!=='undefined' && init.body instanceof FormData){
             if(!init.body.has('t')) init.body.append('t', t);

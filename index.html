@@ -5077,10 +5077,8 @@ function _anSeccion(titulo, tiles){
 }
 function _anGetNum(k){ try{ return parseFloat(localStorage.getItem(k))||0; }catch(e){ return 0; } }
 function anGuardarBG(){
-  try{
-    localStorage.setItem('an_caja', parseFloat(document.getElementById('bg-caja').value)||0);
-    localStorage.setItem('an_deuda', parseFloat(document.getElementById('bg-deuda').value)||0);
-  }catch(e){}
+  try{ var c=document.getElementById('bg-caja'); if(c) localStorage.setItem('an_caja', parseFloat(c.value)||0); }catch(e){}
+  try{ var d=document.getElementById('bg-deuda'); if(d) localStorage.setItem('an_deuda', parseFloat(d.value)||0); }catch(e){}
   renderAnalisis();
 }
 function _bgRow(label, valor, fuerte){
@@ -5152,9 +5150,18 @@ async function renderAnalisis(){
     html+=_anGrafMes('🧾 Gastos por mes', mesesBA, 'gastoOperativo', '#60a5fa', fmt(ba.totalGastoOperativo||0)+' en el año');
   }
   // Estado de Situación Financiera (¿cuánto vale mi negocio?)
-  var caja=_anGetNum('an_caja');
+  var caja, cajaAuto=null, cajaFecha='';
   var deudaAuto=null, pend=0, detPas=[], provPas=0, corrPas=0;
-  try{ var _rp=await fetch(SHEET_URL+'?accion=getPasivoProveedores').then(function(x){return x.json();}); if(_rp&&_rp.ok&&typeof _rp.total!=='undefined'){ deudaAuto=Number(_rp.total)||0; pend=_rp.pendientes||0; detPas=_rp.detalle||[]; provPas=Number(_rp.proveedores)||0; corrPas=Number(_rp.corriente)||0; } }catch(e){}
+  try{
+    var _res=await Promise.all([
+      fetch(SHEET_URL+'?accion=getPasivoProveedores').then(function(x){return x.json();}).catch(function(){return null;}),
+      fetch(SHEET_URL+'?accion=getCajaContabilidad').then(function(x){return x.json();}).catch(function(){return null;})
+    ]);
+    var _rp=_res[0], _rc=_res[1];
+    if(_rp&&_rp.ok&&typeof _rp.total!=='undefined'){ deudaAuto=Number(_rp.total)||0; pend=_rp.pendientes||0; detPas=_rp.detalle||[]; provPas=Number(_rp.proveedores)||0; corrPas=Number(_rp.corriente)||0; }
+    if(_rc&&_rc.ok&&typeof _rc.caja!=='undefined'){ cajaAuto=Number(_rc.caja)||0; cajaFecha=_rc.fecha||''; }
+  }catch(e){}
+  caja=(cajaAuto!=null)?cajaAuto:_anGetNum('an_caja');
   var deuda=(deudaAuto!=null)?deudaAuto:_anGetNum('an_deuda');
   var activos=(m.valorInventarioCosto||0)+(m.carteraTotal||0)+caja;
   var patrimonio=activos-deuda;
@@ -5177,7 +5184,9 @@ async function renderAnalisis(){
     +'<div style="font-size:11px;font-weight:700;color:var(--mint);letter-spacing:.05em;margin-bottom:2px">LO QUE TENGO (activos)</div>'
     +_bgRow('Inventario (al costo)', fmt(m.valorInventarioCosto))
     +_bgRow('Lo que me deben (cartera)', fmt(m.carteraTotal))
-    +_bgInput('Efectivo en caja', 'bg-caja', caja)
+    +(cajaAuto!=null
+       ? _bgRow('Efectivo en caja', fmt(caja)) + (cajaFecha?'<div style="font-size:11px;color:var(--muted);margin-top:-2px;padding-bottom:6px">actualizado al '+esc(cajaFecha)+' (CONTABILIDAD)</div>':'')
+       : _bgInput('Efectivo en caja', 'bg-caja', caja))
     +_bgRow('Total que tengo', fmt(activos), true)
     +'<div style="font-size:11px;font-weight:700;color:var(--coral);letter-spacing:.05em;margin:14px 0 6px">LO QUE DEBO (pasivos)</div>'
     +pasHtml

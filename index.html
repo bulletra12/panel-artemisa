@@ -5092,6 +5092,27 @@ function _bgInput(label, id, val){
     +'<span style="font-size:13px">'+esc(label)+' <span style="font-size:10px;color:var(--mint)">(escríbelo)</span></span>'
     +'<input id="'+id+'" type="number" inputmode="numeric" value="'+val+'" onchange="anGuardarBG()" style="width:130px;text-align:right;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--panel-2);color:var(--text);font-size:13px"></div>';
 }
+var _AN_ABRMES={Enero:'ene',Febrero:'feb',Marzo:'mar',Abril:'abr',Mayo:'may',Junio:'jun',Julio:'jul',Agosto:'ago',Septiembre:'sep',Octubre:'oct',Noviembre:'nov',Diciembre:'dic'};
+// Grafica de barras mes a mes para un campo (ventas, compras, utilidadOperativa, gastoOperativo…)
+function _anGrafMes(titulo, meses, campo, color, subtxt){
+  if(!meses||!meses.length) return '';
+  var vals=meses.map(function(x){return Number(x[campo])||0;});
+  var max=Math.max.apply(null, vals.map(Math.abs).concat([1]));
+  var bars=meses.map(function(x){
+    var v=Number(x[campo])||0;
+    var h=Math.max(4, Math.round(Math.abs(v)/max*110));
+    var neg=v<0;
+    return '<div class="chart-col"><div class="chart-bar" style="height:'+h+'px;background:'+(neg?'var(--coral)':color)+'" title="'+esc(x.mes)+': '+fmt(v)+'"></div><span class="chart-lbl">'+(_AN_ABRMES[x.mes]||String(x.mes).slice(0,3).toLowerCase())+'</span></div>';
+  }).join('');
+  return '<div class="card"><div class="card-header"><span class="card-title">'+titulo+'</span>'+(subtxt?'<span style="font-size:12px;color:var(--muted)">'+subtxt+'</span>':'')+'</div><div class="chart-bars">'+bars+'</div></div>';
+}
+// Barra horizontal para una deuda/pasivo
+function _anBarraH(concepto, valor, maxV, color){
+  var w=maxV>0?Math.max(3,Math.round(valor/maxV*100)):3;
+  return '<div style="margin:9px 0">'
+    +'<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>'+esc(concepto)+'</span><span style="font-weight:800">'+fmt(valor)+'</span></div>'
+    +'<div style="height:11px;background:var(--border);border-radius:6px;overflow:hidden"><div style="height:100%;width:'+w+'%;background:'+color+';border-radius:6px;transition:width .5s ease"></div></div></div>';
+}
 async function renderAnalisis(){
   var wrap=document.getElementById('an-contenido'); if(!wrap) return;
   if(!balanceAnual){ wrap.innerHTML='<div class="card" style="text-align:center;color:var(--muted)">Cargando análisis…</div>'; try{ await cargarBalanceAnual(); }catch(e){} }
@@ -5109,6 +5130,27 @@ async function renderAnalisis(){
     +_anTile('Punto de equilibrio', fmt(m.puntoEquilibrio), 'Debes vender esto al mes para no perder','')
     +_anTile('Proyección fin de mes', fmt(m.proyeccionFinMes), 'A este ritmo cerrarás el mes así','')
   );
+  // Resumen del año + gráficas mes a mes
+  var ba=balanceAnual||{};
+  var mesesBA=(ba.meses||[]);
+  if(mesesBA.length){
+    var mejorMes=mesesBA.reduce(function(a,b){ return (b.ventas>((a&&a.ventas)||0))?b:a; }, null);
+    var promMes=mesesBA.length?Math.round((ba.totalVentas||0)/mesesBA.length):0;
+    html+=_anSeccion('🗓️ Mi año en resumen',
+       _anTile('Vendido en el año', fmt(ba.totalVentas||0), 'Suma de todos los meses','')
+      +_anTile('Comprado en el año', fmt(ba.totalCompras||0), 'Lo que invertiste en mercancía','')
+      +_anTile('Ganancia del año', fmt(ba.totalUtilidadOperativa||0), 'Utilidad después de costos y gastos', (ba.totalUtilidadOperativa||0)>0?'ok':'bad')
+      +_anTile('Margen del año', (ba.margenOperativoAnual||0)+'%', 'De cada $100, te quedan $'+Math.round(ba.margenOperativoAnual||0),(ba.margenOperativoAnual||0)>=15?'ok':(ba.margenOperativoAnual||0)>=5?'warn':'bad')
+      +(mejorMes?_anTile('Mejor mes', fmt(mejorMes.ventas), mejorMes.mes+' fue tu mes más fuerte','ok'):'')
+      +_anTile('Promedio por mes', fmt(promMes), 'Lo que vendes en un mes normal','')
+    );
+    html+='<div class="card"><div class="card-header"><span class="card-title">📊 Mes contra mes</span><span style="font-size:12px;color:var(--muted)">todo el año</span></div>'
+      +'<div style="font-size:11px;color:var(--muted);margin-bottom:4px">Cada barra es un mes. Pasa el dedo encima para ver el valor exacto.</div></div>';
+    html+=_anGrafMes('💚 Ventas por mes', mesesBA, 'ventas', 'var(--mint)', fmt(ba.totalVentas||0)+' en el año');
+    html+=_anGrafMes('🛒 Compras por mes', mesesBA, 'compras', '#f59e0b', fmt(ba.totalCompras||0)+' en el año');
+    html+=_anGrafMes('💰 Ganancia por mes', mesesBA, 'utilidadOperativa', '#a78bfa', fmt(ba.totalUtilidadOperativa||0)+' en el año');
+    html+=_anGrafMes('🧾 Gastos por mes', mesesBA, 'gastoOperativo', '#60a5fa', fmt(ba.totalGastoOperativo||0)+' en el año');
+  }
   // Estado de Situación Financiera (¿cuánto vale mi negocio?)
   var caja=_anGetNum('an_caja');
   var deudaAuto=null, pend=0, detPas=[], provPas=0, corrPas=0;
@@ -5116,6 +5158,20 @@ async function renderAnalisis(){
   var deuda=(deudaAuto!=null)?deudaAuto:_anGetNum('an_deuda');
   var activos=(m.valorInventarioCosto||0)+(m.carteraTotal||0)+caja;
   var patrimonio=activos-deuda;
+  var pasHtml;
+  if(deudaAuto!=null){
+    var pasVis=[];
+    if(provPas>0) pasVis.push({c:'Proveedores (facturas sin pagar)', v:provPas, col:'#f59e0b'});
+    detPas.filter(function(x){return x.concepto!=='Proveedor (factura)';}).forEach(function(x){ pasVis.push({c:x.concepto, v:x.valor, col:'var(--coral)'}); });
+    var maxP=pasVis.reduce(function(s,x){return Math.max(s,x.v);},1);
+    if(pasVis.length){
+      pasHtml=pasVis.map(function(x){return _anBarraH(x.c, x.v, maxP, x.col);}).join('') + _bgRow('Total que debo', fmt(deuda), true);
+    }else{
+      pasHtml='<div style="font-size:12px;color:var(--mint);padding:8px 0">✓ No tienes deudas registradas</div>' + _bgRow('Total que debo', fmt(0), true);
+    }
+  }else{
+    pasHtml=_bgInput('Deuda total', 'bg-deuda', deuda);
+  }
   html+='<div class="card"><div class="card-header"><span class="card-title">🏛️ ¿Cuánto vale mi negocio?</span></div>'
     +'<div style="font-size:11px;color:var(--muted);margin-bottom:12px">Lo que <b>tienes</b> menos lo que <b>debes</b> = lo que vale tu negocio hoy.</div>'
     +'<div style="font-size:11px;font-weight:700;color:var(--mint);letter-spacing:.05em;margin-bottom:2px">LO QUE TENGO (activos)</div>'
@@ -5123,13 +5179,8 @@ async function renderAnalisis(){
     +_bgRow('Lo que me deben (cartera)', fmt(m.carteraTotal))
     +_bgInput('Efectivo en caja', 'bg-caja', caja)
     +_bgRow('Total que tengo', fmt(activos), true)
-    +'<div style="font-size:11px;font-weight:700;color:var(--coral);letter-spacing:.05em;margin:14px 0 2px">LO QUE DEBO (pasivos)</div>'
-    +(deudaAuto!=null
-       ? (_bgRow('Deuda a proveedores', fmt(provPas)) + (pend>0?'':'<div style="font-size:11px;color:var(--mint);margin-top:-2px;padding-bottom:6px">✓ Compras a proveedores al día</div>')
-          + _bgRow('Deudas a meses (RENE, Fajardo, Tarjeta…)', fmt(corrPas))
-          + (detPas.length? '<div style="font-size:11px;color:var(--muted);margin-top:-2px;padding-bottom:6px">'+detPas.map(function(x){return esc(x.concepto)+': '+fmt(x.valor);}).join(' · ')+'</div>' : '')
-          + _bgRow('Total que debo', fmt(deuda), true))
-       : _bgInput('Deuda total', 'bg-deuda', deuda))
+    +'<div style="font-size:11px;font-weight:700;color:var(--coral);letter-spacing:.05em;margin:14px 0 6px">LO QUE DEBO (pasivos)</div>'
+    +pasHtml
     +'<div style="margin-top:16px;padding:14px 16px;background:var(--mint-soft);border-radius:12px;display:flex;justify-content:space-between;align-items:center">'
     +'<div><div style="font-size:13px;font-weight:700">Mi negocio vale</div><div style="font-size:11px;color:var(--muted)">(patrimonio = lo que tengo − lo que debo)</div></div>'
     +'<div style="font-size:26px;font-weight:800;color:'+(patrimonio>=0?'var(--mint)':'var(--coral)')+'">'+fmt(patrimonio)+'</div></div>'

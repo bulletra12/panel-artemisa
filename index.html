@@ -475,6 +475,7 @@ tbody tr:hover{background:var(--mint-soft)}
       <div class="nav-group">Resumen</div>
       <div class="nav-item active" onclick="show('dashboard',this)"><i class="ti ti-layout-dashboard"></i> Dashboard</div>
       <div class="nav-item" onclick="show('balance',this)"><i class="ti ti-report-money"></i> Balance del año</div>
+      <div class="nav-item" onclick="show('analisis',this)"><i class="ti ti-chart-pie"></i> Análisis</div>
 
       <div class="nav-group">Asistentes IA</div>
       <div class="nav-item" onclick="show('contador',this)"><i class="ti ti-calculator"></i> Contador IA</div>
@@ -590,6 +591,11 @@ tbody tr:hover{background:var(--mint-soft)}
         <div class="card-header"><span class="card-title">Cartera — clientes que deben</span></div>
         <div id="bal-cartera" class="dash-list"></div>
       </div>
+    </div>
+
+    <!-- ANÁLISIS DEL NEGOCIO -->
+    <div class="page" id="page-analisis">
+      <div id="an-contenido"></div>
     </div>
 
     <!-- CONTADOR IA -->
@@ -2007,7 +2013,7 @@ function show(page,el) {
   if(!el){ el=Array.prototype.find.call(document.querySelectorAll('.nav-item'),function(n){ return (n.getAttribute('onclick')||'').indexOf("show('"+page+"'")>-1; }); }
   if(el) el.classList.add('active');
   document.getElementById('page-title').textContent=el?el.textContent.trim():page;
-  var _subs={dashboard:'Resumen de tu negocio hoy',balance:'Resultados y ganancias del año',contador:'Pregúntale al contador sobre tus números',ceo:'Consejos y decisiones para tu negocio',asistente:'Tu asistente para cualquier duda',contabilidad:'Ingresos y egresos del negocio',cierre:'Cierra la venta del día',calculadora:'Precios, márgenes y comisiones',inventario:'Tus productos y su stock',compras:'Registra compras a proveedores',pedidos:'Pedidos a tus proveedores',rotacion:'Qué productos se mueven más',ventas:'Ventas del día',clientes:'Quién te debe y sus pagos',base:'Tu base de clientes',recompras:'A quién escribirle para que vuelva a comprar',facturador:'Crea facturas en PDF',market:'Sube productos a ADDI y Luegopago',tareas:'Tus pendientes'};
+  var _subs={dashboard:'Resumen de tu negocio hoy',balance:'Resultados y ganancias del año',analisis:'Entiende los números de tu negocio, fácil',contador:'Pregúntale al contador sobre tus números',ceo:'Consejos y decisiones para tu negocio',asistente:'Tu asistente para cualquier duda',contabilidad:'Ingresos y egresos del negocio',cierre:'Cierra la venta del día',calculadora:'Precios, márgenes y comisiones',inventario:'Tus productos y su stock',compras:'Registra compras a proveedores',pedidos:'Pedidos a tus proveedores',rotacion:'Qué productos se mueven más',ventas:'Ventas del día',clientes:'Quién te debe y sus pagos',base:'Tu base de clientes',recompras:'A quién escribirle para que vuelva a comprar',facturador:'Crea facturas en PDF',market:'Sube productos a ADDI y Luegopago',tareas:'Tus pendientes'};
   var _sb=document.getElementById('page-subtitle'); if(_sb) _sb.textContent=_subs[page]||'';
   closeSidebar();
   renderAll();
@@ -2022,6 +2028,7 @@ function show(page,el) {
     cargarNumFactura();
   }
   if(page==='balance'){ renderBalance(); }
+  if(page==='analisis'){ renderAnalisis(); }
   if(page==='dashboard'){ setTimeout(animarKPIs, 60); }
   if(page==='market'){ calcMarket(); mkContar(); cargarSkuMarket(false); }
   if(page==='ceo'){
@@ -5053,6 +5060,120 @@ async function renderBalance(){
         }).join('');
     }
   }
+}
+
+// ====== ANÁLISIS DEL NEGOCIO (muestra, explicado, lo que ya se calcula) ======
+function _anTile(label, valor, exp, estado){
+  var col = estado==='ok'?'var(--mint)':estado==='bad'?'var(--coral)':estado==='warn'?'var(--amber)':'var(--text)';
+  var dot = estado?('<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+col+';margin-right:6px;vertical-align:middle"></span>'):'';
+  return '<div style="background:var(--panel-2);border:1px solid var(--border);border-radius:12px;padding:13px 14px">'
+    +'<div style="font-size:11px;color:var(--muted);margin-bottom:4px">'+dot+esc(label)+'</div>'
+    +'<div style="font-size:20px;font-weight:800;color:'+col+'">'+valor+'</div>'
+    +(exp?'<div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35">'+esc(exp)+'</div>':'')+'</div>';
+}
+function _anSeccion(titulo, tiles){
+  return '<div class="card"><div class="card-header"><span class="card-title">'+titulo+'</span></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'+tiles+'</div></div>';
+}
+function _anGetNum(k){ try{ return parseFloat(localStorage.getItem(k))||0; }catch(e){ return 0; } }
+function anGuardarBG(){
+  try{
+    localStorage.setItem('an_caja', parseFloat(document.getElementById('bg-caja').value)||0);
+    localStorage.setItem('an_deuda', parseFloat(document.getElementById('bg-deuda').value)||0);
+  }catch(e){}
+  renderAnalisis();
+}
+function _bgRow(label, valor, fuerte){
+  return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);'+(fuerte?'font-weight:800':'')+'">'
+    +'<span style="font-size:13px">'+esc(label)+'</span><span style="font-size:14px;'+(fuerte?'font-weight:800':'')+'">'+valor+'</span></div>';
+}
+function _bgInput(label, id, val){
+  return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">'
+    +'<span style="font-size:13px">'+esc(label)+' <span style="font-size:10px;color:var(--mint)">(escríbelo)</span></span>'
+    +'<input id="'+id+'" type="number" inputmode="numeric" value="'+val+'" onchange="anGuardarBG()" style="width:130px;text-align:right;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--panel-2);color:var(--text);font-size:13px"></div>';
+}
+async function renderAnalisis(){
+  var wrap=document.getElementById('an-contenido'); if(!wrap) return;
+  if(!balanceAnual){ wrap.innerHTML='<div class="card" style="text-align:center;color:var(--muted)">Cargando análisis…</div>'; try{ await cargarBalanceAnual(); }catch(e){} }
+  var m; try{ m=metricasCEO(); }catch(e){ wrap.innerHTML='<div class="card" style="color:var(--muted)">No pude calcular el análisis. Revisa la conexión y vuelve a entrar.</div>'; return; }
+  var margenBruto = m.ventasMes>0?Math.round(m.utilidadBruta/m.ventasMes*100):0;
+  var html='';
+  // Rentabilidad
+  html+=_anSeccion('💰 ¿Cuánto gano este mes?',
+     _anTile('Ventas del mes', fmt(m.ventasMes), 'Todo lo que vendiste este mes','')
+    +_anTile('Costo de lo vendido', fmt(m.costoMes), 'Lo que te costaron esos productos','')
+    +_anTile('Utilidad bruta', fmt(m.utilidadBruta), 'Te queda '+margenBruto+'% antes de gastos', margenBruto>=35?'ok':margenBruto>=20?'warn':'bad')
+    +_anTile('Gastos del mes', fmt(m.gastosMes), 'Lo que gastaste operando','')
+    +_anTile('Ganancia limpia', fmt(m.utilidadNeta), m.utilidadNeta>0?'Esto es lo que REALMENTE ganaste':'Ojo: este mes vas en rojo', m.utilidadNeta>0?'ok':'bad')
+    +_anTile('Margen neto', Math.round(m.margenNetoMes)+'%', 'De cada $100 vendidos, te quedan $'+Math.round(m.margenNetoMes)+' limpios', m.margenNetoMes>=15?'ok':m.margenNetoMes>=5?'warn':'bad')
+    +_anTile('Punto de equilibrio', fmt(m.puntoEquilibrio), 'Debes vender esto al mes para no perder','')
+    +_anTile('Proyección fin de mes', fmt(m.proyeccionFinMes), 'A este ritmo cerrarás el mes así','')
+  );
+  // Estado de Situación Financiera (¿cuánto vale mi negocio?)
+  var caja=_anGetNum('an_caja');
+  var deudaAuto=null, pend=0, detPas=[], provPas=0, corrPas=0;
+  try{ var _rp=await fetch(SHEET_URL+'?accion=getPasivoProveedores').then(function(x){return x.json();}); if(_rp&&_rp.ok&&typeof _rp.total!=='undefined'){ deudaAuto=Number(_rp.total)||0; pend=_rp.pendientes||0; detPas=_rp.detalle||[]; provPas=Number(_rp.proveedores)||0; corrPas=Number(_rp.corriente)||0; } }catch(e){}
+  var deuda=(deudaAuto!=null)?deudaAuto:_anGetNum('an_deuda');
+  var activos=(m.valorInventarioCosto||0)+(m.carteraTotal||0)+caja;
+  var patrimonio=activos-deuda;
+  html+='<div class="card"><div class="card-header"><span class="card-title">🏛️ ¿Cuánto vale mi negocio?</span></div>'
+    +'<div style="font-size:11px;color:var(--muted);margin-bottom:12px">Lo que <b>tienes</b> menos lo que <b>debes</b> = lo que vale tu negocio hoy.</div>'
+    +'<div style="font-size:11px;font-weight:700;color:var(--mint);letter-spacing:.05em;margin-bottom:2px">LO QUE TENGO (activos)</div>'
+    +_bgRow('Inventario (al costo)', fmt(m.valorInventarioCosto))
+    +_bgRow('Lo que me deben (cartera)', fmt(m.carteraTotal))
+    +_bgInput('Efectivo en caja', 'bg-caja', caja)
+    +_bgRow('Total que tengo', fmt(activos), true)
+    +'<div style="font-size:11px;font-weight:700;color:var(--coral);letter-spacing:.05em;margin:14px 0 2px">LO QUE DEBO (pasivos)</div>'
+    +(deudaAuto!=null
+       ? (_bgRow('Deuda a proveedores', fmt(provPas)) + (pend>0?'':'<div style="font-size:11px;color:var(--mint);margin-top:-2px;padding-bottom:6px">✓ Compras a proveedores al día</div>')
+          + _bgRow('Deudas a meses (RENE, Fajardo, Tarjeta…)', fmt(corrPas))
+          + (detPas.length? '<div style="font-size:11px;color:var(--muted);margin-top:-2px;padding-bottom:6px">'+detPas.map(function(x){return esc(x.concepto)+': '+fmt(x.valor);}).join(' · ')+'</div>' : '')
+          + _bgRow('Total que debo', fmt(deuda), true))
+       : _bgInput('Deuda total', 'bg-deuda', deuda))
+    +'<div style="margin-top:16px;padding:14px 16px;background:var(--mint-soft);border-radius:12px;display:flex;justify-content:space-between;align-items:center">'
+    +'<div><div style="font-size:13px;font-weight:700">Mi negocio vale</div><div style="font-size:11px;color:var(--muted)">(patrimonio = lo que tengo − lo que debo)</div></div>'
+    +'<div style="font-size:26px;font-weight:800;color:'+(patrimonio>=0?'var(--mint)':'var(--coral)')+'">'+fmt(patrimonio)+'</div></div>'
+    +'</div>';
+  // Ventas
+  var crec=null;
+  try{ if(balanceAnual&&balanceAnual.meses){ var mm=balanceAnual.meses.filter(function(x){return x.ventas>0;}); if(mm.length>=2){ var ult=mm[mm.length-1].ventas, pen=mm[mm.length-2].ventas; if(pen>0) crec=Math.round((ult-pen)/pen*100); } } }catch(e){}
+  html+=_anSeccion('📈 ¿Cómo van las ventas?',
+     _anTile('Promedio por día', fmt(Math.round(m.promedioDiario)), 'Lo que vendes un día normal','')
+    +_anTile('Días con venta', String(m.diasConVenta), 'Días que vendiste este mes','')
+    +(m.mejorDia?_anTile('Mejor día', fmt(m.mejorDia.venta), 'Tu día más fuerte del mes','ok'):'')
+    +(crec!==null?_anTile('Crecimiento', (crec>0?'+':'')+crec+'%', 'Comparado con el mes pasado', crec>=0?'ok':'bad'):'')
+  );
+  // Inventario
+  var inv=m.inventario||{};
+  html+=_anSeccion('📦 Mi inventario (plata invertida)',
+     _anTile('Valor invertido', fmt(m.valorInventarioCosto), 'Plata que tienes metida en productos','')
+    +_anTile('Valdría al venderlo', fmt(m.valorInventarioVenta), 'Si vendieras todo tu stock','')
+    +_anTile('Margen promedio', Math.round(m.margenPromedio)+'%', 'Lo que ganas en promedio por producto', m.margenPromedio>=35?'ok':'warn')
+    +(inv.plataDormidaTotal!=null?_anTile('Plata dormida', fmt(inv.plataDormidaTotal), (inv.plataDormidaCount||0)+' productos que no rotan', inv.plataDormidaTotal>0?'warn':'ok'):'')
+    +_anTile('Por agotarse', String(m.stockBajo), 'Productos con stock bajo', m.stockBajo>0?'warn':'ok')
+    +_anTile('Agotados', String(m.agotados), 'Productos en cero', m.agotados>0?'bad':'ok')
+  );
+  // Cartera
+  html+=_anSeccion('👥 Lo que me deben',
+     _anTile('Cartera total', fmt(m.carteraTotal), m.numDeudores+' clientes te deben','')
+    +(m.carteraVencida?_anTile('Cartera vencida', fmt(m.carteraVencida.total), m.carteraVencida.count+' llevan +15 días sin pagar', m.carteraVencida.count>0?'bad':'ok'):'')
+  );
+  // Gastos fijos
+  html+=_anSeccion('🏦 Mis gastos fijos',
+     _anTile('Gastos fijos al mes', fmt(m.gastosFijosEstimados), 'Lo que pagas sí o sí cada mes (arriendo, servicios…)','')
+  );
+  // Alertas
+  var al=[];
+  if(inv.sinPrecio>0) al.push(inv.sinPrecio+' productos SIN precio o costo cargado (no sabes cuánto ganas con ellos)');
+  if(inv.margenNegativo>0) al.push(inv.margenNegativo+' productos que vendes POR DEBAJO del costo (pierdes plata)');
+  if(m.agotados>0) al.push(m.agotados+' productos agotados (ventas que pierdes)');
+  if(m.carteraVencida&&m.carteraVencida.count>0) al.push(m.carteraVencida.count+' clientes con deuda vencida (+15 días) — toca cobrar');
+  if(m.utilidadNeta<=0) al.push('Este mes la ganancia está en rojo — revisa gastos y precios');
+  var alHtml = al.length? al.map(function(a){ return '<div style="display:flex;gap:8px;padding:9px 2px;border-bottom:1px solid var(--border);font-size:13px"><span>🔴</span><span>'+esc(a)+'</span></div>'; }).join('') : '<div style="color:var(--mint);padding:10px">✅ Todo en orden, no hay alertas</div>';
+  html+='<div class="card"><div class="card-header"><span class="card-title">🚨 Qué revisar / qué te falta</span></div>'+alHtml+'</div>';
+  // IA
+  html+='<div class="card"><div style="font-size:12px;color:var(--muted);margin-bottom:10px">¿Quieres que la IA te explique esto y te diga qué hacer, en palabras simples?</div><button class="btn btn-primary" style="width:100%;justify-content:center" onclick="show(\'ceo\')"><i class="ti ti-robot"></i> Pedir consejo al CEO IA</button></div>';
+  wrap.innerHTML=html;
 }
 
 function metricasCEO(){

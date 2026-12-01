@@ -5418,8 +5418,10 @@ function calcularMetricas(){
   var hoy=new Date(); var mesActual=hoy.getMonth(), anioActual=hoy.getFullYear();
   var ventasMes=0,costoMes=0,gastosMes=0,diasConVenta=0;
   var ventasPorDia=[];
+  // lee "yyyy-MM-dd" en hora LOCAL (evitar que new Date lo corra un día por UTC)
+  function _fechaLocal(s){ if(s instanceof Date) return s; var p=String(s).slice(0,10).split('-'); if(p.length===3){ var y=+p[0],mo=+p[1],d=+p[2]; if(y&&mo&&d) return new Date(y,mo-1,d); } return new Date(s); }
   cons.forEach(function(r){
-    var f=new Date(r.fecha); if(isNaN(f.getTime())) return;
+    var f=_fechaLocal(r.fecha); if(isNaN(f.getTime())) return;
     if(f.getMonth()===mesActual&&f.getFullYear()===anioActual){
       var v=Number(r.venta)||0;
       ventasMes+=v; costoMes+=Number(r.costo)||0; gastosMes+=Number(r.gastos)||0;

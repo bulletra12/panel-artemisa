@@ -5081,6 +5081,15 @@ function anGuardarBG(){
   try{ var d=document.getElementById('bg-deuda'); if(d) localStorage.setItem('an_deuda', parseFloat(d.value)||0); }catch(e){}
   renderAnalisis();
 }
+async function guardarAnioPanel(btn){
+  var orig = btn?btn.textContent:'';
+  if(btn){ btn.disabled=true; btn.textContent='Guardando…'; }
+  try{
+    var r=await fetch(SHEET_URL+'?accion=guardarAnioHistorico').then(function(x){return x.json();});
+    if(r&&r.ok){ try{toast('✅ Año '+r.anio+' guardado para comparar','ok');}catch(e){} renderAnalisis(); }
+    else { try{toast('⚠️ No se pudo guardar el año','error');}catch(e){} if(btn){btn.disabled=false;btn.textContent=orig;} }
+  }catch(e){ try{toast('⚠️ Error de conexión','error');}catch(e2){} if(btn){btn.disabled=false;btn.textContent=orig;} }
+}
 function _bgRow(label, valor, fuerte){
   return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);'+(fuerte?'font-weight:800':'')+'">'
     +'<span style="font-size:13px">'+esc(label)+'</span><span style="font-size:14px;'+(fuerte?'font-weight:800':'')+'">'+valor+'</span></div>';
@@ -5115,6 +5124,21 @@ async function renderAnalisis(){
   var wrap=document.getElementById('an-contenido'); if(!wrap) return;
   if(!balanceAnual){ wrap.innerHTML='<div class="card" style="text-align:center;color:var(--muted)">Cargando análisis…</div>'; try{ await cargarBalanceAnual(); }catch(e){} }
   var m; try{ m=metricasCEO(); }catch(e){ wrap.innerHTML='<div class="card" style="color:var(--muted)">No pude calcular el análisis. Revisa la conexión y vuelve a entrar.</div>'; return; }
+  // Gastos fijos reales desde FACTURAS!I9 (se actualiza solo) → recalcula el punto de equilibrio
+  var histAnios=[];
+  try{
+    var _ff=await Promise.all([
+      fetch(SHEET_URL+'?accion=getGastosFijos').then(function(x){return x.json();}).catch(function(){return null;}),
+      fetch(SHEET_URL+'?accion=getHistoricoAnual').then(function(x){return x.json();}).catch(function(){return null;})
+    ]);
+    var _rf=_ff[0], _rh=_ff[1];
+    if(_rf&&_rf.ok&&typeof _rf.valor!=='undefined'){
+      m.gastosFijosEstimados=Number(_rf.valor)||0;
+      var _mb=m.ventasMes>0?(m.utilidadBruta/m.ventasMes):(m.margenPromedio/100);
+      m.puntoEquilibrio=_mb>0?Math.round(m.gastosFijosEstimados/_mb):0;
+    }
+    if(_rh&&_rh.ok&&_rh.anios) histAnios=_rh.anios;
+  }catch(e){}
   var margenBruto = m.ventasMes>0?Math.round(m.utilidadBruta/m.ventasMes*100):0;
   var html='';
   // Rentabilidad
@@ -5125,7 +5149,7 @@ async function renderAnalisis(){
     +_anTile('Gastos del mes', fmt(m.gastosMes), 'Lo que gastaste operando','')
     +_anTile('Ganancia limpia', fmt(m.utilidadNeta), m.utilidadNeta>0?'Esto es lo que REALMENTE ganaste':'Ojo: este mes vas en rojo', m.utilidadNeta>0?'ok':'bad')
     +_anTile('Margen neto', Math.round(m.margenNetoMes)+'%', 'De cada $100 vendidos, te quedan $'+Math.round(m.margenNetoMes)+' limpios', m.margenNetoMes>=15?'ok':m.margenNetoMes>=5?'warn':'bad')
-    +_anTile('Punto de equilibrio', fmt(m.puntoEquilibrio), 'Debes vender esto al mes para no perder','')
+    +_anTile('Punto de equilibrio', fmt(m.puntoEquilibrio), 'Al mes para no perder · por día ≈ '+fmt(Math.round(m.puntoEquilibrio/30))+' (30 días)','')
     +_anTile('Proyección fin de mes', fmt(m.proyeccionFinMes), 'A este ritmo cerrarás el mes así','')
   );
   // Resumen del año + gráficas mes a mes
@@ -5149,6 +5173,32 @@ async function renderAnalisis(){
     html+=_anGrafMes('💰 Ganancia por mes', mesesBA, 'utilidadOperativa', '#a78bfa', fmt(ba.totalUtilidadOperativa||0)+' en el año');
     html+=_anGrafMes('🧾 Gastos por mes', mesesBA, 'gastoOperativo', '#60a5fa', fmt(ba.totalGastoOperativo||0)+' en el año');
   }
+  // Comparar años (HISTORICO_ANUAL + año actual en vivo)
+  html+='<div class="card"><div class="card-header"><span class="card-title">📅 Comparar años</span>'
+    +'<button class="btn" style="font-size:12px;padding:6px 10px" onclick="guardarAnioPanel(this)">💾 Guardar este año</button></div>';
+  if(histAnios&&histAnios.length){
+    html+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">'
+      +'<tr style="color:var(--muted)"><th style="text-align:left;padding:4px 0">Año</th><th style="text-align:right">Ventas</th><th style="text-align:right">Compras</th><th style="text-align:right">Ganancia</th><th style="text-align:right">Margen</th></tr>';
+    histAnios.forEach(function(a){
+      html+='<tr style="border-top:1px solid var(--border)">'
+        +'<td style="text-align:left;padding:7px 0">'+a.anio+(a.enVivo?' <span style="font-size:10px;color:var(--mint)">en vivo</span>':'')+'</td>'
+        +'<td style="text-align:right">'+fmt(a.ventas)+'</td>'
+        +'<td style="text-align:right">'+fmt(a.compras)+'</td>'
+        +'<td style="text-align:right;color:'+((a.ganancia||0)>=0?'var(--mint)':'var(--coral)')+'">'+fmt(a.ganancia)+'</td>'
+        +'<td style="text-align:right">'+a.margen+'%</td></tr>';
+    });
+    html+='</table></div>';
+    var maxA=Math.max.apply(null,histAnios.map(function(a){return Math.abs(a.ventas)||0;}).concat([1]));
+    var barsA=histAnios.map(function(a){var h2=Math.max(6,Math.round((a.ventas||0)/maxA*120));return '<div class="chart-col"><div class="chart-bar" style="height:'+h2+'px;background:var(--mint)" title="'+a.anio+': '+fmt(a.ventas)+'"></div><span class="chart-lbl">'+a.anio+'</span></div>';}).join('');
+    html+='<div style="font-size:12px;color:var(--muted);margin:12px 0 2px">Ventas por año</div><div class="chart-bars">'+barsA+'</div>';
+    if(histAnios.length>=2){
+      var uA=histAnios[histAnios.length-1], pA=histAnios[histAnios.length-2];
+      var dif=(uA.ventas||0)-(pA.ventas||0); var pct=(pA.ventas>0)?Math.round(dif/pA.ventas*100):0;
+      html+='<div style="margin-top:12px;padding:10px;background:var(--panel-2);border-radius:10px;font-size:13px">'
+        +(dif>=0?'📈 ':'📉 ')+'En '+uA.anio+' vas '+(dif>=0?'+':'')+fmt(dif)+' ('+(pct>=0?'+':'')+pct+'%) '+(dif>=0?'por encima':'por debajo')+' de '+pA.anio+' en ventas.</div>';
+    }
+  }
+  html+='<div style="font-size:11px;color:var(--muted);margin-top:10px">Al cerrar el año se guarda solo. También puedes guardarlo ahora con el botón de arriba para no perder el resumen.</div></div>';
   // Estado de Situación Financiera (¿cuánto vale mi negocio?)
   var caja, cajaAuto=null, cajaFecha='';
   var deudaAuto=null, pend=0, detPas=[], provPas=0, corrPas=0;

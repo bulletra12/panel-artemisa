@@ -5153,14 +5153,15 @@ async function renderAnalisis(){
   if(!balanceAnual){ wrap.innerHTML='<div class="card" style="text-align:center;color:var(--muted)">Cargando análisis…</div>'; try{ await cargarBalanceAnual(); }catch(e){} }
   var m; try{ m=metricasCEO(); }catch(e){ wrap.innerHTML='<div class="card" style="color:var(--muted)">No pude calcular el análisis. Revisa la conexión y vuelve a entrar.</div>'; return; }
   // Gastos fijos reales desde FACTURAS!I9 (se actualiza solo) → recalcula el punto de equilibrio
-  var histAnios=[], faResumen=null;
+  var histAnios=[], faResumen=null, topVendidos=[];
   try{
     var _ff=await Promise.all([
       fetch(SHEET_URL+'?accion=getGastosFijos').then(function(x){return x.json();}).catch(function(){return null;}),
       fetch(SHEET_URL+'?accion=getHistoricoAnual').then(function(x){return x.json();}).catch(function(){return null;}),
-      fetch(SHEET_URL+'?accion=getFacturasResumen').then(function(x){return x.json();}).catch(function(){return null;})
+      fetch(SHEET_URL+'?accion=getFacturasResumen').then(function(x){return x.json();}).catch(function(){return null;}),
+      fetch(SHEET_URL+'?accion=getTopVendidos').then(function(x){return x.json();}).catch(function(){return null;})
     ]);
-    var _rf=_ff[0], _rh=_ff[1], _rfa=_ff[2];
+    var _rf=_ff[0], _rh=_ff[1], _rfa=_ff[2], _rtv=_ff[3];
     if(_rf&&_rf.ok&&typeof _rf.valor!=='undefined'){
       m.gastosFijosEstimados=Number(_rf.valor)||0;
       var _mb=m.ventasMes>0?(m.utilidadBruta/m.ventasMes):(m.margenPromedio/100);
@@ -5168,6 +5169,7 @@ async function renderAnalisis(){
     }
     if(_rh&&_rh.ok&&_rh.anios) histAnios=_rh.anios;
     if(_rfa&&_rfa.ok) faResumen=_rfa;
+    if(_rtv&&_rtv.ok&&_rtv.top) topVendidos=_rtv.top;
   }catch(e){}
   var margenBruto = m.ventasMes>0?Math.round(m.utilidadBruta/m.ventasMes*100):0;
   // Ganancia REAL del mes = utilidad bruta − gastos operativos − facturas del mes (gastos fijos, I9)
@@ -5259,6 +5261,18 @@ async function renderAnalisis(){
     });
     html+='</div>';
   }
+  // Top más vendidos (rotación)
+  html+='<div class="card"><div class="card-header"><span class="card-title">🏆 Más vendidos</span><span style="font-size:12px;color:var(--muted)">por unidades</span></div>';
+  if(topVendidos&&topVendidos.length){
+    var maxT=Math.max.apply(null,topVendidos.map(function(x){return Number(x.cantidad)||0;}).concat([1]));
+    topVendidos.forEach(function(p,i){
+      var w=Math.max(4,Math.round((Number(p.cantidad)||0)/maxT*100));
+      html+='<div style="margin:9px 0">'
+        +'<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>'+(i+1)+'. '+esc(p.producto)+(p.proveedor?' <span style="font-size:10px;color:var(--muted)">'+esc(p.proveedor)+'</span>':'')+'</span><span style="font-weight:800">'+(Number(p.cantidad)||0)+'</span></div>'
+        +'<div style="height:10px;background:var(--border);border-radius:6px;overflow:hidden"><div style="height:100%;width:'+w+'%;background:var(--mint);border-radius:6px"></div></div></div>';
+    });
+  }else{ html+='<div style="font-size:13px;color:var(--muted)">Aún no hay datos de rotación de productos.</div>'; }
+  html+='</div>';
   // Estado de Situación Financiera (¿cuánto vale mi negocio?)
   var caja, cajaAuto=null, cajaFecha='';
   var deudaAuto=null, pend=0, detPas=[], provPas=0, corrPas=0;

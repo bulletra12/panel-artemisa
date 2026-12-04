@@ -5142,15 +5142,20 @@ async function renderAnalisis(){
     if(_rfa&&_rfa.ok) faResumen=_rfa;
   }catch(e){}
   var margenBruto = m.ventasMes>0?Math.round(m.utilidadBruta/m.ventasMes*100):0;
+  // Ganancia REAL del mes = utilidad bruta − gastos operativos − facturas del mes (gastos fijos, I9)
+  var facturasMes = Math.round(m.gastosFijosEstimados||0);
+  var gananciaRealMes = Math.round((m.utilidadNeta||0) - facturasMes);
+  var margenRealMes = m.ventasMes>0 ? Math.round(gananciaRealMes/m.ventasMes*100) : 0;
   var html='';
   // Rentabilidad
   html+=_anSeccion('💰 ¿Cuánto gano este mes?',
      _anTile('Ventas del mes', fmt(m.ventasMes), 'Todo lo que vendiste este mes','')
     +_anTile('Costo de lo vendido', fmt(m.costoMes), 'Lo que te costaron esos productos','')
     +_anTile('Utilidad bruta', fmt(m.utilidadBruta), 'Te queda '+margenBruto+'% antes de gastos', margenBruto>=35?'ok':margenBruto>=20?'warn':'bad')
-    +_anTile('Gastos del mes', fmt(m.gastosMes), 'Lo que gastaste operando','')
-    +_anTile('Ganancia limpia', fmt(m.utilidadNeta), m.utilidadNeta>0?'Esto es lo que REALMENTE ganaste':'Ojo: este mes vas en rojo', m.utilidadNeta>0?'ok':'bad')
-    +_anTile('Margen neto', Math.round(m.margenNetoMes)+'%', 'De cada $100 vendidos, te quedan $'+Math.round(m.margenNetoMes)+' limpios', m.margenNetoMes>=15?'ok':m.margenNetoMes>=5?'warn':'bad')
+    +_anTile('Gastos del mes', fmt(m.gastosMes), 'Lo que gastaste operando (día a día)','')
+    +_anTile('Facturas del mes', fmt(facturasMes), 'Gastos fijos: arriendo, sueldos, internet, envíos…','')
+    +_anTile('💵 Ganancia REAL del mes', fmt(gananciaRealMes), gananciaRealMes>0?'Lo que te queda después de TODO (incluye facturas)':'Vas en rojo este mes después de las facturas', gananciaRealMes>0?'ok':'bad')
+    +_anTile('Margen real', margenRealMes+'%', 'De cada $100 vendidos, te quedan $'+margenRealMes+' limpios', margenRealMes>=15?'ok':margenRealMes>=5?'warn':'bad')
     +_anTile('Punto de equilibrio', fmt(m.puntoEquilibrio), 'Al mes para no perder · por día ≈ '+fmt(Math.round(m.puntoEquilibrio/30))+' (30 días)','')
     +_anTile('Proyección fin de mes', fmt(m.proyeccionFinMes), 'A este ritmo cerrarás el mes así','')
   );

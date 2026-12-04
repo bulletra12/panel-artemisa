@@ -5125,19 +5125,21 @@ async function renderAnalisis(){
   if(!balanceAnual){ wrap.innerHTML='<div class="card" style="text-align:center;color:var(--muted)">Cargando análisis…</div>'; try{ await cargarBalanceAnual(); }catch(e){} }
   var m; try{ m=metricasCEO(); }catch(e){ wrap.innerHTML='<div class="card" style="color:var(--muted)">No pude calcular el análisis. Revisa la conexión y vuelve a entrar.</div>'; return; }
   // Gastos fijos reales desde FACTURAS!I9 (se actualiza solo) → recalcula el punto de equilibrio
-  var histAnios=[];
+  var histAnios=[], faResumen=null;
   try{
     var _ff=await Promise.all([
       fetch(SHEET_URL+'?accion=getGastosFijos').then(function(x){return x.json();}).catch(function(){return null;}),
-      fetch(SHEET_URL+'?accion=getHistoricoAnual').then(function(x){return x.json();}).catch(function(){return null;})
+      fetch(SHEET_URL+'?accion=getHistoricoAnual').then(function(x){return x.json();}).catch(function(){return null;}),
+      fetch(SHEET_URL+'?accion=getFacturasResumen').then(function(x){return x.json();}).catch(function(){return null;})
     ]);
-    var _rf=_ff[0], _rh=_ff[1];
+    var _rf=_ff[0], _rh=_ff[1], _rfa=_ff[2];
     if(_rf&&_rf.ok&&typeof _rf.valor!=='undefined'){
       m.gastosFijosEstimados=Number(_rf.valor)||0;
       var _mb=m.ventasMes>0?(m.utilidadBruta/m.ventasMes):(m.margenPromedio/100);
       m.puntoEquilibrio=_mb>0?Math.round(m.gastosFijosEstimados/_mb):0;
     }
     if(_rh&&_rh.ok&&_rh.anios) histAnios=_rh.anios;
+    if(_rfa&&_rfa.ok) faResumen=_rfa;
   }catch(e){}
   var margenBruto = m.ventasMes>0?Math.round(m.utilidadBruta/m.ventasMes*100):0;
   var html='';
@@ -5161,8 +5163,10 @@ async function renderAnalisis(){
     html+=_anSeccion('🗓️ Mi año en resumen',
        _anTile('Vendido en el año', fmt(ba.totalVentas||0), 'Suma de todos los meses','')
       +_anTile('Comprado en el año', fmt(ba.totalCompras||0), 'Lo que invertiste en mercancía','')
-      +_anTile('Ganancia del año', fmt(ba.totalUtilidadOperativa||0), 'Utilidad después de costos y gastos', (ba.totalUtilidadOperativa||0)>0?'ok':'bad')
-      +_anTile('Margen del año', (ba.margenOperativoAnual||0)+'%', 'De cada $100, te quedan $'+Math.round(ba.margenOperativoAnual||0),(ba.margenOperativoAnual||0)>=15?'ok':(ba.margenOperativoAnual||0)>=5?'warn':'bad')
+      +_anTile('Ganancia antes de facturas', fmt(ba.totalUtilidadOperativa||0), 'Después de costos y gastos, ANTES de los gastos fijos', (ba.totalUtilidadOperativa||0)>0?'ok':'bad')
+      +_anTile('Facturas del año', fmt(ba.totalFacturas||0), 'Gastos fijos (arriendo, sueldos, internet, envíos…)','')
+      +_anTile('💵 Ganancia REAL del año', fmt(ba.totalUtilidadNeta||0), 'Lo que de verdad te quedó, después de TODO', (ba.totalUtilidadNeta||0)>0?'ok':'bad')
+      +_anTile('Margen real del año', (ba.margenNetoAnual||0)+'%', 'De cada $100 vendidos, te quedan $'+Math.round(ba.margenNetoAnual||0)+' limpios',(ba.margenNetoAnual||0)>=15?'ok':(ba.margenNetoAnual||0)>=5?'warn':'bad')
       +(mejorMes?_anTile('Mejor mes', fmt(mejorMes.ventas), mejorMes.mes+' fue tu mes más fuerte','ok'):'')
       +_anTile('Promedio por mes', fmt(promMes), 'Lo que vendes en un mes normal','')
     );
@@ -5172,6 +5176,8 @@ async function renderAnalisis(){
     html+=_anGrafMes('🛒 Compras por mes', mesesBA, 'compras', '#f59e0b', fmt(ba.totalCompras||0)+' en el año');
     html+=_anGrafMes('💰 Ganancia por mes', mesesBA, 'utilidadOperativa', '#a78bfa', fmt(ba.totalUtilidadOperativa||0)+' en el año');
     html+=_anGrafMes('🧾 Gastos por mes', mesesBA, 'gastoOperativo', '#60a5fa', fmt(ba.totalGastoOperativo||0)+' en el año');
+    html+=_anGrafMes('🏦 Facturas (gastos fijos) por mes', mesesBA, 'facturas', '#f472b6', fmt(ba.totalFacturas||0)+' en el año');
+    html+=_anGrafMes('💵 Ganancia REAL por mes', mesesBA, 'utilidadNeta', 'var(--mint)', fmt(ba.totalUtilidadNeta||0)+' en el año');
   }
   // Comparar años (HISTORICO_ANUAL + año actual en vivo)
   html+='<div class="card"><div class="card-header"><span class="card-title">📅 Comparar años</span>'
@@ -5199,6 +5205,27 @@ async function renderAnalisis(){
     }
   }
   html+='<div style="font-size:11px;color:var(--muted);margin-top:10px">Al cerrar el año se guarda solo. También puedes guardarlo ahora con el botón de arriba para no perder el resumen.</div></div>';
+  // Envíos mes a mes + detalle de facturas del mes (hoja FACTURAS)
+  if(faResumen){
+    var eh=faResumen.enviosHistoria||[];
+    html+='<div class="card"><div class="card-header"><span class="card-title">🚚 Envíos mes a mes</span><span style="font-size:12px;color:var(--muted)">este mes: '+fmt(faResumen.envios||0)+'</span></div>';
+    if(eh.length){
+      var maxE=Math.max.apply(null,eh.map(function(x){return Math.abs(x.envios)||0;}).concat([1]));
+      var barsE=eh.map(function(x){var h3=Math.max(6,Math.round((x.envios||0)/maxE*110));return '<div class="chart-col"><div class="chart-bar" style="height:'+h3+'px;background:#f59e0b" title="'+esc(x.etiqueta)+': '+fmt(x.envios)+'"></div><span class="chart-lbl">'+esc(x.etiqueta)+'</span></div>';}).join('');
+      html+='<div class="chart-bars">'+barsE+'</div>';
+    }else{ html+='<div style="font-size:13px;color:var(--muted)">Aún no hay datos de envíos.</div>'; }
+    html+='</div>';
+    html+='<div class="card"><div class="card-header"><span class="card-title">📋 Facturas del mes</span><span style="font-size:12px;color:var(--muted)">'+fmt(faResumen.total||0)+'</span></div>';
+    if((faResumen.pendiente||0)>0) html+='<div style="font-size:13px;color:#f59e0b;margin-bottom:8px">⏳ Te falta pagar '+fmt(faResumen.pendiente)+' de este mes</div>';
+    else html+='<div style="font-size:13px;color:var(--mint);margin-bottom:8px">✓ Todo pagado este mes</div>';
+    (faResumen.items||[]).forEach(function(it){
+      var nom=it.concepto||it.proveedor||'—';
+      html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px">'
+        +'<span>'+esc(nom)+' <span style="font-size:10px;color:'+(it.pagada?'var(--mint)':'#f59e0b')+'">'+(it.pagada?'pagado':'pendiente')+'</span></span>'
+        +'<span style="font-weight:700">'+fmt(it.valor)+'</span></div>';
+    });
+    html+='</div>';
+  }
   // Estado de Situación Financiera (¿cuánto vale mi negocio?)
   var caja, cajaAuto=null, cajaFecha='';
   var deudaAuto=null, pend=0, detPas=[], provPas=0, corrPas=0;
